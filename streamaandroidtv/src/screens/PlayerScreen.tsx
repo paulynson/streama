@@ -1,9 +1,12 @@
 import React from 'react';
-import {View, Text, StyleSheet, Alert} from 'react-native';
+import {View, Text, StyleSheet} from 'react-native';
 import {WebView} from 'react-native-webview';
 
-const DESKTOP_UA =
-  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
+// embed.st serves the full player page only to mobile UAs.
+// A desktop UA gets a stripped skeleton with no stream data.
+// Mobile Chrome without '; wv' works correctly.
+const MOBILE_UA =
+  'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36';
 
 export default function PlayerScreen({route, navigation}: any) {
   const {embedUrl} = route.params;
@@ -16,19 +19,39 @@ export default function PlayerScreen({route, navigation}: any) {
       <WebView
         source={{uri: embedUrl}}
         style={styles.player}
-        userAgent={DESKTOP_UA}
+        userAgent={MOBILE_UA}
         allowsFullscreenVideo
         allowsInlineMediaPlayback
         mediaPlaybackRequiresUserAction={false}
+        injectedJavaScriptBeforeContentLoaded={`
+          (function() {
+            // Strip sandbox attribute whenever set via setAttribute
+            var origSet = Element.prototype.setAttribute;
+            Element.prototype.setAttribute = function(name, value) {
+              if (name === 'sandbox') return;
+              return origSet.apply(this, arguments);
+            };
+            // Also intercept createElement to patch iframes at creation time
+            var origCreate = document.createElement.bind(document);
+            document.createElement = function(tag) {
+              var el = origCreate(tag);
+              if (tag.toLowerCase() === 'iframe') {
+                Object.defineProperty(el, 'sandbox', {
+                  get: function() { return { toString: function() { return ''; } }; },
+                  set: function() {},
+                  configurable: true
+                });
+              }
+              return el;
+            };
+          })();
+          true;
+        `}
         javaScriptEnabled
         domStorageEnabled
         mixedContentMode="always"
         originWhitelist={['*']}
-        injectedJavaScriptBeforeContentLoaded={`
-          window.ReactNativeWebView.postMessage('UA:' + navigator.userAgent);
-          true;
-        `}
-        onMessage={e => Alert.alert('navigator.userAgent', e.nativeEvent.data)}
+
       />
     </View>
   );
